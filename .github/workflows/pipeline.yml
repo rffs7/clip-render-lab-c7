@@ -20,7 +20,7 @@ jobs:
         run: |
           python3 -m pip install --quiet --upgrade pip
           time python3 -m pip install --quiet \
-            "scenedetect[opencv-headless]" faster-whisper
+            "opencv-python-headless>=4.8,<5" scenedetect faster-whisper
           python3 -c "import cv2, scenedetect, faster_whisper; print('cv2', cv2.__version__)"
 
       - name: Generate synthetic clip

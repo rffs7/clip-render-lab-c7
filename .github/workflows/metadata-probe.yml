@@ -14,18 +14,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install yt-dlp
+      - name: Install yt-dlp and JS runtime (deno)
         run: |
           python3 -m pip install --quiet --upgrade yt-dlp
           yt-dlp --version
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
 
       - name: Probe metadata only (skip-download)
         env:
           PROBE_URL: ${{ inputs.url }}
         run: |
           mkdir -p out
-          time yt-dlp --skip-download --no-playlist --dump-single-json \
-            "$PROBE_URL" > /tmp/full.json
+          deno --version | head -1
+          ok=""
+          for client in default tv mweb web_safari; do
+            echo "== attempt client=$client =="
+            if [ "$client" = "default" ]; then EXTRA=""; else
+              EXTRA="--extractor-args youtube:player_client=$client"; fi
+            if time yt-dlp --skip-download --no-playlist --dump-single-json \
+                 --js-runtimes deno $EXTRA "$PROBE_URL" > /tmp/full.json 2>/tmp/err.txt; then
+              echo "SUCCESS client=$client"; ok="$client"; break
+            else
+              echo "FAILED client=$client"; cat /tmp/err.txt
+            fi
+          done
+          if [ -z "$ok" ]; then
+            echo "ALL ATTEMPTS FAILED"; exit 1
+          fi
+          echo "$ok" > out/client.txt
           python3 - <<'PY'
           import json
           d = json.load(open("/tmp/full.json"))
@@ -51,5 +68,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: metadata-summary
-          path: out/metadata-summary.json
+          path: out/
           retention-days: 7

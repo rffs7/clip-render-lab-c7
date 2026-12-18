@@ -10,8 +10,8 @@ from pathlib import Path
 
 def via_pyscenedetect(path, threshold):
     from scenedetect import detect, ContentDetector
-    # ContentDetector threshold is ~0-255 scale; map 0..1 -> 10..60
-    scenes = detect(str(path), ContentDetector(threshold=10 + threshold*50))
+    # ContentDetector threshold is ~0-255 scale; map 0..1 -> 5..25
+    scenes = detect(str(path), ContentDetector(threshold=5 + threshold*20))
     return [{"start_s": round(s.get_seconds(),3), "end_s": round(e.get_seconds(),3)}
             for s,e in scenes]
 
