@@ -22,9 +22,21 @@ def main():
     p.add_argument("--srt", default=None)
     a = p.parse_args()
     from faster_whisper import WhisperModel
+    # Decode audio ourselves (ffmpeg -> 16 kHz mono wav -> float32 array)
+    # so the stage does not depend on faster-whisper's bundled decoder.
+    import tempfile, wave
+    import numpy as np
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+        wav_path = tf.name
+    subprocess.run(["ffmpeg","-y","-hide_banner","-i",a.input,
+                    "-vn","-ac","1","-ar","16000",wav_path],
+                   check=True, capture_output=True, text=True)
+    with wave.open(wav_path) as wf:
+        frames = wf.readframes(wf.getnframes())
+    audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
     model = WhisperModel(a.model, device="cpu", compute_type="int8")
     segments, info = model.transcribe(
-        a.input, language=a.language, word_timestamps=True, vad_filter=False)
+        audio, language=a.language, word_timestamps=True, vad_filter=False)
     segs, words = [], []
     for seg in segments:
         segs.append({"start_s": round(seg.start,3), "end_s": round(seg.end,3),
