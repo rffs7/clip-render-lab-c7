@@ -19,8 +19,12 @@ jobs:
       - name: Install python deps
         run: |
           python3 -m pip install --quiet --upgrade pip
+          # scenedetect pulls opencv-python (full) which shadows the
+          # headless build's cv2 namespace, so install it --no-deps and
+          # provide its real deps (click, platformdirs, numpy via cv2).
           time python3 -m pip install --quiet \
-            "opencv-python-headless>=4.8,<5" scenedetect faster-whisper
+            "opencv-python-headless>=4.8,<5" faster-whisper click platformdirs
+          python3 -m pip install --quiet --no-deps scenedetect
           python3 -c "import cv2, scenedetect, faster_whisper; print('cv2', cv2.__version__)"
 
       - name: Generate synthetic clip
