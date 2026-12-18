@@ -1,0 +1,74 @@
+name: pipeline-proof
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core
+          ffmpeg -version | head -1
+
+      - name: Install python deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          time python3 -m pip install --quiet \
+            "scenedetect[opencv-headless]" faster-whisper
+          python3 -c "import cv2, scenedetect, faster_whisper; print('cv2', cv2.__version__)"
+
+      - name: Generate synthetic clip
+        run: |
+          mkdir -p out
+          time python3 scripts/make_synthetic.py --output out/synthetic.mp4
+          ffprobe -v error -show_entries stream=width,height,codec_name \
+            -show_entries format=duration,size \
+            -of default=noprint_wrappers=1 out/synthetic.mp4 | tee out/probe.txt
+
+      - name: Stage silence-cut
+        run: |
+          time python3 scripts/silence_cut.py --input out/synthetic.mp4 \
+            --output out/trimmed.mp4 --output-json out/silence.json
+
+      - name: Stage scene-detect
+        run: |
+          time python3 scripts/scene_detect.py --input out/synthetic.mp4 \
+            --output-json out/scenes.json
+
+      - name: Stage face-score
+        run: |
+          time python3 scripts/face_score.py --input out/synthetic.mp4 \
+            --fps 2 --output-json out/face_score.json
+
+      - name: Stage caption (faster-whisper tiny)
+        run: |
+          time python3 scripts/caption.py --input out/synthetic.mp4 \
+            --output out/captioned.mp4 --language en --model tiny \
+            --srt out/captions.srt
+          echo "--- SRT ---"; cat out/captions.srt
+
+      - name: Summary
+        run: |
+          ls -lh out/
+          for f in out/synthetic.mp4 out/trimmed.mp4 out/captioned.mp4; do
+            echo "$f $(ffprobe -v error -show_entries format=duration -of csv=p=0 $f)s"
+          done
+
+      - name: Upload synthetic proof artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-proof-synthetic
+          path: |
+            out/synthetic.mp4
+            out/trimmed.mp4
+            out/captioned.mp4
+            out/*.json
+            out/captions.srt
+            out/probe.txt
+          retention-days: 7

@@ -1,0 +1,70 @@
+name: autoclip-llm-proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model tag"
+        required: true
+        default: "qwen2.5:3b"
+
+jobs:
+  autoclip-llm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner specs
+        run: |
+          nproc; free -h; df -h / | tail -1
+
+      - name: Install Ollama
+        run: |
+          time curl -fsSL https://ollama.com/install.sh | sh
+          ollama --version
+
+      - name: Start server and pull model
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:11434/api/version && break || sleep 2
+          done
+          echo; time ollama pull "$MODEL"
+          ollama list
+
+      - name: Pick best moment from synthetic transcript
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          mkdir -p out
+          cat > out/transcript.txt <<'EOF'
+          [00:00] hey everyone welcome back to the stream today we play ranked
+          [00:45] just warming up in the lobby chatting with viewers
+          [02:10] okay first match starting lets see how this goes
+          [05:30] nothing much happening just farming and rotating slowly
+          [08:15] wait what was that sound behind the wall
+          [08:22] OH MY GOD he jumped out and I screamed so loud chat went crazy
+          [08:40] I cannot believe that actually worked we won the round
+          [11:00] alright taking a short break getting some water
+          [14:20] back again lets queue another match and chill
+          EOF
+          cat > prompt.txt <<'EOF'
+          You are a clip editor. Below is a timestamped transcript of a fictional
+          livestream. Pick the single best 30-second clip moment (highest emotion /
+          reaction). Reply with ONLY a JSON object, no markdown, with keys:
+          start (mm:ss string), end (mm:ss string), reason (short string),
+          hook (max 6 words, punchy caption).
+          EOF
+          cat out/transcript.txt >> prompt.txt
+          time ollama run "$MODEL" "$(cat prompt.txt)" | tee out/pick.txt
+          echo "--- pick ---"; cat out/pick.txt
+
+      - name: Upload synthetic proof artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-llm-proof
+          path: out/
+          retention-days: 7

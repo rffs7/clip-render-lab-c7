@@ -1,0 +1,55 @@
+name: metadata-probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Public video URL to probe (metadata only, no download)"
+        required: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yt-dlp
+        run: |
+          python3 -m pip install --quiet --upgrade yt-dlp
+          yt-dlp --version
+
+      - name: Probe metadata only (skip-download)
+        env:
+          PROBE_URL: ${{ inputs.url }}
+        run: |
+          mkdir -p out
+          time yt-dlp --skip-download --no-playlist --dump-single-json \
+            "$PROBE_URL" > /tmp/full.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("/tmp/full.json"))
+          fmts = d.get("formats") or []
+          summary = {
+              "id": d.get("id"),
+              "title": d.get("title"),
+              "duration_s": d.get("duration"),
+              "live_status": d.get("live_status"),
+              "was_live": d.get("was_live"),
+              "upload_date": d.get("upload_date"),
+              "format_count": len(fmts),
+              "max_height": max([f.get("height") or 0 for f in fmts], default=None),
+              "has_audio_only_format": any(
+                  f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")
+                  for f in fmts),
+          }
+          json.dump(summary, open("out/metadata-summary.json", "w"), indent=2)
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Upload metadata summary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: metadata-summary
+          path: out/metadata-summary.json
+          retention-days: 7
